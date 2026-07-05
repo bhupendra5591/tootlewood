@@ -13,6 +13,7 @@ from ..schemas import (
     GenerationCreateRequest,
     GenerationResponse,
     ModerationReasonOut,
+    SceneResponse,
     TraceEntryResponse,
     shape_generation_response,
 )
@@ -102,6 +103,35 @@ async def get_generation_trace(generation_id: str, user: CurrentUser = Depends(g
             created_at=tr["created_at"],
         )
         for tr in trace_rows
+    ]
+
+
+@router.get("/{generation_id}/scenes", response_model=list[SceneResponse])
+async def get_generation_scenes(generation_id: str, user: CurrentUser = Depends(get_current_user)):
+    """Not in spec.md §4's original API surface — added so generated asset URLs
+    are retrievable at all. architecture.md §6 defers "asset retrieval with
+    signed URLs" until MinIO is live, but that's about internally-stored
+    assets; today's asset_urls are direct third-party (Pexels) links, so no
+    signed-URL concern applies yet."""
+    row = await _fetch_generation(generation_id, user)
+    if row["status"] == "blocked" and user.role != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=FLAT_REJECTION_MESSAGE)
+
+    scene_rows = await get_pool().fetch(
+        "SELECT * FROM scenes WHERE generation_id = $1 ORDER BY scene_order ASC",
+        uuid.UUID(generation_id),
+    )
+    return [
+        SceneResponse(
+            scene_order=sc["scene_order"],
+            description=sc["description"],
+            duration_seconds=sc["duration_seconds"],
+            dialogue=sc["dialogue"],
+            asset_url=sc["asset_url"],
+            quality_score=float(sc["quality_score"]) if sc["quality_score"] is not None else None,
+            render_source=sc["render_source"],
+        )
+        for sc in scene_rows
     ]
 
 

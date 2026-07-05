@@ -25,6 +25,16 @@ class GenerationResponse(BaseModel):
     prompt_rewritten: Optional[str] = None
 
 
+class SceneResponse(BaseModel):
+    scene_order: int
+    description: str
+    duration_seconds: int
+    dialogue: Optional[str] = None
+    asset_url: Optional[str] = None
+    quality_score: Optional[float] = None
+    render_source: Optional[str] = None
+
+
 class TraceEntryResponse(BaseModel):
     stage: str
     success: bool

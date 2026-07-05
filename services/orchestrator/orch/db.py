@@ -12,9 +12,13 @@ _pool: Optional[asyncpg.Pool] = None
 
 
 async def connect() -> None:
+    # Always creates a fresh pool — asyncpg pools are bound to the event loop
+    # they're created in, and each Celery task runs its own asyncio.run(),
+    # i.e. its own event loop. Caching the pool across tasks (as apps/api does
+    # safely, since it has one long-lived loop) corrupts the connection
+    # protocol state on the second task ("another operation is in progress").
     global _pool
-    if _pool is None:
-        _pool = await asyncpg.create_pool(get_settings().database_url)
+    _pool = await asyncpg.create_pool(get_settings().database_url)
 
 
 async def disconnect() -> None:
@@ -58,6 +62,34 @@ async def persist_stage_results(generation_id: str, trace_id: str, stage_results
                     result["model_version"],
                     result["seed"],
                     result["retry_count"],
+                )
+
+
+async def persist_scenes(generation_id: str, story: dict, assets: list[dict]) -> None:
+    """Writes the generated per-scene assets to `scenes` — StageResult.output
+    (where asset_url/quality_score/render_source live) isn't persisted to
+    pipeline_trace, so this is currently the only durable record of what got
+    generated for a job."""
+    assets_by_order = {asset["scene_order"]: asset for asset in assets}
+    async with get_pool().acquire() as conn:
+        async with conn.transaction():
+            for order, scene in enumerate(story["scenes"]):
+                asset = assets_by_order.get(order, {})
+                await conn.execute(
+                    """
+                    INSERT INTO scenes
+                        (generation_id, scene_order, description, duration_seconds,
+                         dialogue, asset_url, quality_score, render_source)
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                    """,
+                    generation_id,
+                    order,
+                    scene["description"],
+                    scene["duration_seconds"],
+                    scene.get("dialogue"),
+                    asset.get("asset_url"),
+                    asset.get("quality_score"),
+                    asset.get("render_source"),
                 )
 
 

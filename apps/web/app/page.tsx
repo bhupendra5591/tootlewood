@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Generation, TERMINAL_STATUSES, createGeneration, getGeneration } from "@/lib/api";
+import { Generation, Scene, TERMINAL_STATUSES, createGeneration, getGeneration, getGenerationScenes } from "@/lib/api";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 const POLL_INTERVAL_MS = 2000;
@@ -12,6 +12,7 @@ export default function StudioPage() {
   const [token, setToken] = useState("");
   const [prompt, setPrompt] = useState("");
   const [generation, setGeneration] = useState<Generation | null>(null);
+  const [scenes, setScenes] = useState<Scene[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -21,6 +22,10 @@ export default function StudioPage() {
       setGeneration(latest);
       if (!TERMINAL_STATUSES.includes(latest.status)) {
         setTimeout(poll, POLL_INTERVAL_MS);
+        return;
+      }
+      if (latest.status === "complete") {
+        setScenes(await getGenerationScenes(API_BASE_URL, token, id));
       }
     };
     await poll();
@@ -31,6 +36,7 @@ export default function StudioPage() {
     setSubmitting(true);
     setError(null);
     setGeneration(null);
+    setScenes([]);
 
     try {
       const created = await createGeneration(API_BASE_URL, token, {
@@ -40,6 +46,8 @@ export default function StudioPage() {
       setGeneration(created);
       if (!TERMINAL_STATUSES.includes(created.status)) {
         await pollUntilTerminal(created.id);
+      } else if (created.status === "complete") {
+        setScenes(await getGenerationScenes(API_BASE_URL, token, created.id));
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
@@ -97,12 +105,27 @@ export default function StudioPage() {
           {generation.prompt_rewritten && (
             <p className="mt-1 text-sm text-slate-700">Rewritten: {generation.prompt_rewritten}</p>
           )}
-          {generation.status === "complete" && (
-            <p className="mt-2 text-sm text-slate-500">
-              Video playback isn&apos;t wired up yet — asset retrieval endpoints are deferred until MinIO signed URLs
-              ship (architecture.md §6).
-            </p>
+          {generation.status === "complete" && scenes.length === 0 && (
+            <p className="mt-2 text-sm text-slate-500">Loading scenes...</p>
           )}
+        </div>
+      )}
+
+      {scenes.length > 0 && (
+        <div className="mt-6 space-y-4">
+          {scenes.map((scene) => (
+            <div key={scene.scene_order} className="rounded border border-slate-200 p-4">
+              <p className="text-sm text-slate-600">{scene.description}</p>
+              {scene.asset_url?.startsWith("http") ? (
+                <video className="mt-2 w-full rounded" src={scene.asset_url} controls />
+              ) : (
+                <p className="mt-2 text-sm text-slate-500">
+                  No real clip URL ({scene.asset_url || "none"}) — set PEXELS_API_KEY to get real stock footage
+                  instead of the stub adapter.
+                </p>
+              )}
+            </div>
+          ))}
         </div>
       )}
     </main>

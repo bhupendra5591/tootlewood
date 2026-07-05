@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     # Rate limiting (architecture.md §8) — requests per minute per user
     rate_limit_per_minute: int = 20
 
+    # apps/web's origin, for CORS — the only client the gateway expects
+    web_origin: str = "http://localhost:3000"
+
 
 @lru_cache
 def get_settings() -> Settings:
